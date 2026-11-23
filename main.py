@@ -13,17 +13,6 @@ DB_HOST = config("DB_HOST")
 
 DB_URL = f"postgres://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-# request body validatiaon
-# class Student(BaseModel):
-#     student_id: StrictInt
-#     student_name: str
-
-#     @field_validator("student_name")
-#     def validate_name(cls, value):
-#         if not re.match(r"^[a-zA-Z\s]+$", value):
-#             raise ValueError("Name can only contain letters and spaces.")
-#         return value.strip()
-
 class AcquireStudentName(BaseModel):
     student_name: str
 
@@ -33,6 +22,20 @@ class AcquireStudentName(BaseModel):
             raise ValueError("Name can only contain letters and spaces.")
         if len(value) <= 1:
             raise ValueError("Name must be longer than 2 letters.")
+        return value.upper().strip()
+
+class AcquireCourseName(BaseModel):
+    course_name: str
+    
+    # how do i standardize the input?
+    # value.strip()
+    # additionally 
+    @field_validator("course_name")
+    def validate_course(cls, value):
+        if len(value) < 1 or len(value) > 10:
+            raise ValueError("Degree abbreviation must be 2 to 10 characters long, using only letters and up to one hyphen (e.g., BSCS or BTVTEd-GFD).")
+        if not re.match(r"^(?=.{2,10}$)[A-Za-z]+(?:-[A-Za-z]+)?$", value):
+            raise ValueError("Degree abbreviation must be 2 to 10 characters long using only letters and up to one hyphen")
         return value.strip()
 
 # set up a connection pool
@@ -83,7 +86,7 @@ async def get_student(stud_id: int, conn: asyncpg.Connection = Depends(get_conne
     if not row:
         raise HTTPException(status_code=404, detail=f"Student ID: {stud_id} does not exist")
 
-    return row
+    return {"message": "Student acquired!", "student": row}
 
 @app.post("/students", status_code=status.HTTP_201_CREATED)
 async def input_student(stud: AcquireStudentName, conn: asyncpg.Connection = Depends(get_connection)):
@@ -138,3 +141,38 @@ async def edit_student(stud_id: int, name: AcquireStudentName, conn: asyncpg.Con
     return {"message": "Student updated!", "student": {f"Student ID: {stud_id}": name.student_name}}
 
     
+# courses
+@app.get("/courses")
+async def list_courses(conn: asyncpg.Connection = Depends(get_connection)):
+    rows = await conn.fetch(
+        'SELECT * FROM courses'
+    )
+    
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Table: `courses` may have been deleted or removed")
+    elif rows == []:
+        raise HTTPException(status_code=204, detail=f"Table: `courses` exist but there is no data to return")
+    
+    return rows
+
+@app.get("/courses/{course_id}")
+async def get_course(course_id: int, conn: asyncpg.Connection = Depends(get_connection)):
+    """
+    1. check if student_id is valid (should be greater than 0)
+    2. check if student_id exists in the database
+    3. return an error if not
+    4. return the student
+    """
+
+    if course_id <= 0:
+        raise HTTPException(status_code=400, detail=f"Course ID: {course_id} must be greater than 0")
+    
+    row = await conn.fetchrow(
+        'SELECT * FROM courses WHERE course_id = $1',
+        course_id     
+    )
+    
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Student ID: {course_id} does not exist")
+
+    return {"message": "Course acquired!", "course": row}
