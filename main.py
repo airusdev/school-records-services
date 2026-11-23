@@ -26,17 +26,14 @@ class AcquireStudentName(BaseModel):
 
 class AcquireCourseName(BaseModel):
     course_name: str
-    
-    # how do i standardize the input?
-    # value.strip()
-    # additionally 
+
     @field_validator("course_name")
     def validate_course(cls, value):
         if len(value) < 1 or len(value) > 10:
             raise ValueError("Degree abbreviation must be 2 to 10 characters long, using only letters and up to one hyphen (e.g., BSCS or BTVTEd-GFD).")
         if not re.match(r"^(?=.{2,10}$)[A-Za-z]+(?:-[A-Za-z]+)?$", value):
             raise ValueError("Degree abbreviation must be 2 to 10 characters long using only letters and up to one hyphen")
-        return value.strip()
+        return value.upper().strip()
 
 # set up a connection pool
 @asynccontextmanager
@@ -176,3 +173,43 @@ async def get_course(course_id: int, conn: asyncpg.Connection = Depends(get_conn
         raise HTTPException(status_code=404, detail=f"Student ID: {course_id} does not exist")
 
     return {"message": "Course acquired!", "course": row}
+
+@app.post("/courses")
+async def add_course(course_id: int, name: AcquireCourseName, course_capacity: int, course_taker: int, conn: asyncpg.Connection = Depends(get_connection)):
+    add_course_errors = []
+    
+    if course_id <= 0:
+        add_course_errors.append(f"Course ID: {course_id} must be greater than 0")
+    if course_taker > course_capacity:
+        add_course_errors.append("Course taker must be less than course capacity!")
+    if course_taker < 0 or course_capacity < 0:
+        add_course_errors.append(f"Course taker and course capacity must be greater than or equal to 1.")
+    
+    if add_course_errors:
+        raise HTTPException(status_code=400, detail=add_course_errors) 
+    
+    row = await conn.fetchval(
+        """SELECT COUNT(*)
+        FROM courses
+        WHERE course_id = $1
+        """,
+        course_id
+    )
+    
+    # check if course_id is taken already
+    if row > 0:
+        raise HTTPException(status_code=409, detail=f"Course ID: {course_id} already exists")
+    
+    # check if the name of the course name already exists
+    course_row = await conn.fetchval(
+        'SELECT COUNT(*) FROM courses WHERE course_name = $1',
+        name.course_name
+    )
+    if course_row > 0:
+        raise HTTPException(status_code=409, detail=f"Course name: `{name.course_name}` already exists!") 
+    
+    await conn.fetchrow(
+        """INSERT INTO courses (course_name, course_capacity, course_takers)
+        VALUES ($1, $2, $3)""",
+        name.course_name, course_capacity, course_taker
+    )
