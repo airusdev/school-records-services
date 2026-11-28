@@ -57,7 +57,7 @@ async def get_connection(request: Request):
 
 
 # students
-@app.get("")
+@app.get("/")
 async def welcome_user():
     return {"message": "Welcome, user!"}
 
@@ -218,10 +218,25 @@ async def add_course(course_id: int, name: AcquireCourseName, course_capacity: i
         name.course_name, course_capacity, course_taker
     )
     
+    return {"message": "Course added!", "course": {"course_id": course_id, "course_name": name.course_name, "course_capacity": course_capacity, "course_takers": course_taker}}
+    
 @app.delete("/courses/{course_id}")
 async def delete_course(course_id: int, conn: asyncpg.Connection = Depends(get_connection)):
-    # check if course_id is valid
-    if course_id <= 0: # note, not sure if the status code is correct
+    if course_id <= 0: 
         raise HTTPException(status_code=400, detail=f"Course ID: {course_id} should be greater than 0")
-    # check if course_id exists in the database
-    # if it exists, delete else dont delete
+
+    exists = await conn.fetchval(
+        "SELECT COUNT(*) FROM courses WHERE course_id = $1",
+        course_id
+    )
+    
+    if exists == 0:
+        raise HTTPException(status_code=404, detail=f"Course ID: `{course_id}` does not exist")
+    
+    await conn.fetchrow(
+        """DELETE FROM courses
+        WHERE course_id = $1""",
+        course_id
+    )
+    
+    return {"message": "Deleted course!", "Course ID": course_id}
